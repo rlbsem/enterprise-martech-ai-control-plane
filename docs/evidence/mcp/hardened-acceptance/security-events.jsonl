@@ -1,0 +1,68 @@
+{"event": "token_rejected", "principal": null, "company": null, "tool": null}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_rejected", "principal": "alice", "company": "company-a", "tool": null}
+{"event": "customer_scope_rejected", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "backend_correlation_rejected", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "backend_denied", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "backend_unavailable", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_proposal_evidence"}
+{"event": "bridge_scope_rejected", "principal": "mcp:company-a:alice"}
+{"event": "bridge_authentication_rejected", "principal": null}
+{"event": "bridge_scope_rejected", "principal": "mcp:company-a:alice"}
+{"event": "bridge_scope_rejected", "principal": "mcp:company-a:alice"}
+{"event": "bridge_scope_rejected", "principal": "mcp:company-a:alice"}
+{"event": "bridge_authentication_rejected", "principal": null}
+{"event": "token_rejected", "principal": null, "company": null, "tool": null}
+{"event": "token_rejected", "principal": null, "company": null, "tool": null}
+{"event": "token_rejected", "principal": null, "company": null, "tool": null}
+{"event": "token_rejected", "principal": null, "company": null, "tool": null}
+{"event": "token_rejected", "principal": null, "company": null, "tool": null}
+{"event": "token_rejected", "principal": null, "company": null, "tool": null}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_customer_context"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_customer_context"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_customer_context"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_customer_context"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_customer_context"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_customer_context"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_customer_context"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "get_customer_context"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "customer_scope_rejected", "principal": "alice", "company": "company-a", "tool": "get_customer_context"}
+{"event": "customer_scope_rejected", "principal": "alice", "company": "company-a", "tool": "get_customer_context"}
+{"event": "customer_scope_rejected", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "invalid_arguments", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "invalid_arguments", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "invalid_arguments", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "tool_rejected", "principal": "alice", "company": "company-a", "tool": null}
+{"event": "invalid_arguments", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}
+{"event": "tool_rejected", "principal": "alice", "company": "company-a", "tool": null}
+{"event": "tool_completed", "principal": "bob", "company": "company-b", "tool": "get_customer_context"}
+{"event": "customer_scope_rejected", "principal": "bob", "company": "company-b", "tool": "get_customer_context"}
+{"event": "tool_completed", "principal": "alice", "company": "company-a", "tool": "propose_customer_engagement"}

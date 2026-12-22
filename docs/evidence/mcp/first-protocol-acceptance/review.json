@@ -1,0 +1,30 @@
+{
+  "independent_approvals": {
+    "good": {
+      "approved": true
+    },
+    "revoked": {
+      "approved": true
+    },
+    "wrong_revision": {
+      "approved": false,
+      "reason": "approval_revision_mismatch"
+    },
+    "stale_approval": {
+      "approved": true
+    },
+    "lost_ack": {
+      "approved": true
+    },
+    "outage": {
+      "approved": true
+    }
+  },
+  "effects_before_worker": 0,
+  "revoked_after_approval": true,
+  "source_revision_changed_after_approval": true,
+  "faults": {
+    "lost_ack": "timeout_after_commit",
+    "outage": "four_HTTP_500_responses"
+  }
+}

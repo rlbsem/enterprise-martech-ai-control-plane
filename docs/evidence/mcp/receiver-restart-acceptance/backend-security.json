@@ -1,0 +1,9 @@
+{
+  "bridge_cross_company": 403,
+  "bridge_same_company_other_subject": 403,
+  "bridge_legacy_customer_read": 401,
+  "bridge_approval": 401,
+  "evidence_write": 403,
+  "receipt_execute": 401,
+  "receipt_cross_company": 403
+}

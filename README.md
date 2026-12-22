@@ -14,6 +14,10 @@ Start with [executed recovery acceptance](docs/evidence/cloud-recovery/README.md
 
 ![Control-plane architecture](docs/diagrams/01-control-plane.svg)
 
+## Governed Model Context Protocol (MCP)
+
+The opt-in MCP extension exposes scoped customer context, typed proposals and independent receipt verification over actual Streamable HTTP. It retains the existing source authority, approval, PostgreSQL outbox, worker and recovery semantics. See [MCP architecture, threat model and reproducible acceptance](docs/mcp-architecture.md).
+
 ## Governing changes across business systems
 
 **Professional application:** I have designed and delivered shared integration and governance infrastructure for **private equity sponsors and multi-brand operators**. Their acquired businesses retain their own CRMs, operational platforms and financial systems, while the shared control layer enables consistent identities, governed updates, portfolio visibility and recoverable synchronization. This public Python/PostgreSQL system makes the underlying field ownership, No-Regress Logic, independent receipts and crash recovery inspectable.

@@ -1,0 +1,29 @@
+name: Governed MCP protocol acceptance
+on: [push, pull_request]
+permissions:
+  contents: read
+concurrency:
+  group: governed-mcp-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12.14"
+      - name: Verify immutable archived protocol acceptance and historical source hashes
+        run: python mcp_gateway/check_archived_evidence.py
+      - name: Execute real MCP Streamable HTTP and PostgreSQL receiver acceptance
+        run: bash mcp_gateway/run_acceptance.sh
+      - name: Upload source-bound synthetic acceptance evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mcp-protocol-evidence
+          path: work/mcp-evidence
+          if-no-files-found: warn

@@ -1,0 +1,32 @@
+{
+  "verified": true,
+  "source": "independent SQL remote.effects",
+  "exact_receiver_keyset": [
+    "9306fba5-9bbb-5e9f-a22e-218bf1fd9322",
+    "ae27c356-8802-5d5f-82b1-a969ecda924d"
+  ],
+  "effects": {
+    "good": {
+      "key": "9306fba5-9bbb-5e9f-a22e-218bf1fd9322",
+      "receipt": "71ebbb79-511b-4ec2-b1f8-b5079fe1d0a2",
+      "mutation_hash": "4984f167edcbde13e829bb27fc1c237e8a3b8f08441cee318fba80a0370bd540",
+      "revision": 3,
+      "count": 1
+    },
+    "lost_ack": {
+      "key": "ae27c356-8802-5d5f-82b1-a969ecda924d",
+      "receipt": "28fb7948-d454-465e-ad72-cac8ff25c801",
+      "mutation_hash": "5f640a669adcbed6615f4a0e2f686a0f11aeababbe4c6aca13b2b668b0c02595",
+      "revision": 3,
+      "count": 1
+    }
+  },
+  "zero_effect_cases": [
+    "stale",
+    "revoked",
+    "stale_approval",
+    "outage",
+    "missing",
+    "already_revoked"
+  ]
+}
