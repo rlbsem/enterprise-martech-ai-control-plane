@@ -148,6 +148,13 @@ def seed():
          {"customer_id": own, "action": "send_marketing", "revision": 0, "payload": {}}, expected=401,
          additional_headers={"Idempotency-Key": str(uuid4())})
     http("GET", REMOTE + f"/mcp-receipts/customers/{cross}/effects/{uuid4()}", direct["receipt"], expected=403)
+    # Independently test that host JWTs are not accepted by downstream APIs.
+    http("GET", API + f"/mcp-bridge/customers/{own}", tokens["alice_control"], expected=401)
+    http("POST", API + f"/proposals/{uuid4()}/approve", tokens["alice_control"],
+         {"expected_revision": 0}, expected=401)
+    http("GET", REMOTE + f"/mcp-receipts/customers/{own}/effects/{uuid4()}", tokens["alice_evidence"], expected=401)
+    checks.update({"host_jwt_bridge": 401, "host_jwt_approval": 401, "host_jwt_receipt": 401})
+    assert len(set(json.loads(os.environ["API_TOKENS"]).values())) == 7
     write(OUT / "backend-security.json", checks)
     print("Scoped fixture: separate role credentials, two companies, disjoint same-company subjects; backend gates passed")
 
@@ -199,6 +206,7 @@ def verify():
         assert str(row["receipt"]) == receipt["receipt"]
         assert row["body"]["customer_id"] == prepared["cases"][name]["context"]["customer_id"]
         assert row["body"]["action"] == "send_marketing"
+        assert row["body"]["revision"] == receipt["revision"] == prepared["cases"][name]["proposal"]["revision"]
         assert row["body"]["payload"]["template"] == "welcome"
         assert row["body"]["payload"]["email"] == f"{name}@example.test"
         facts[name] = {"key": pid, "receipt": str(row["receipt"]), "mutation_hash": row["hash"],

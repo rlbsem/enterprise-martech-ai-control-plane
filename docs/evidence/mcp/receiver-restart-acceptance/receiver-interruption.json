@@ -1,0 +1,32 @@
+{
+  "receiver_stopped": true,
+  "result": {
+    "rejected": "backend_unavailable"
+  },
+  "redacted_wire": [
+    {
+      "endpoint": "http://evidence-mcp:8003/mcp",
+      "http": "POST",
+      "rpc_method": "initialize",
+      "http_status": 200
+    },
+    {
+      "endpoint": "http://evidence-mcp:8003/mcp",
+      "http": "POST",
+      "rpc_method": "notifications/initialized",
+      "http_status": 202
+    },
+    {
+      "endpoint": "http://evidence-mcp:8003/mcp",
+      "http": "POST",
+      "rpc_method": "tools/list",
+      "http_status": 200
+    },
+    {
+      "endpoint": "http://evidence-mcp:8003/mcp",
+      "http": "POST",
+      "rpc_method": "tools/call",
+      "http_status": 200
+    }
+  ]
+}

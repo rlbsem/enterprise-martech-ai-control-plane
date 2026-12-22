@@ -46,3 +46,30 @@ def test_scope_registry_fail_closed(tmp_path, monkeypatch):
     with pytest.raises(HTTPException) as exc:
         authenticate("Bearer " + token, "control", cid)
     assert exc.value.status_code == 401
+
+
+def test_proposal_identity_compatible_with_original_scope_and_distinct_subjects():
+    from uuid import UUID, uuid5
+    from controlplane.mcp_contracts import scoped_proposal_id
+
+    customer, request = uuid4(), uuid4()
+    expected = uuid5(UUID("8319e090-9037-43d6-b5e3-8cce39b60d4c"),
+                     f"mcp:company-a:alice:{customer}:{request}")
+    assert scoped_proposal_id("company-a", "alice", customer, request) == expected
+    assert scoped_proposal_id("company-a", "bob", customer, request) != expected
+    assert scoped_proposal_id("company-b", "alice", customer, request) != expected
+    assert scoped_proposal_id("company-a", "alice", uuid4(), request) != expected
+
+
+def test_evidence_query_requires_origin_revision_and_actor():
+    from controlplane.mcp_contracts import ProposalQuery
+
+    data = {"customer_id": str(uuid4()), "proposal_id": str(uuid4()),
+            "expected_revision": 3, "expected_actor": "mcp:company-a:alice"}
+    assert ProposalQuery.model_validate(data).expected_revision == 3
+    for field in ("expected_revision", "expected_actor"):
+        with pytest.raises(ValidationError):
+            ProposalQuery.model_validate({k: v for k, v in data.items() if k != field})
+    for invalid in ("3", -1, True):
+        with pytest.raises(ValidationError):
+            ProposalQuery.model_validate({**data, "expected_revision": invalid})

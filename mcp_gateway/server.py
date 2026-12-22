@@ -23,7 +23,7 @@ from pydantic import Field, ValidationError
 
 from controlplane.mcp_contracts import (
     Closed, ControlStatus, CustomerContext, CustomerQuery, EffectVerification, MarketingProposal,
-    ProposalQuery, ProposalResult, ReceiverReceipt,
+    ProposalQuery, ProposalResult, ReceiverReceipt, scoped_proposal_id,
 )
 
 LOG = logging.getLogger("governed_mcp")
@@ -96,6 +96,27 @@ class VerifiedTokens(TokenVerifier):
         except (jwt.PyJWTError, ValueError, TypeError, KeyError):
             record("token_rejected")
             return None
+
+
+class CorrelationError(Exception):
+    """A validly shaped backend response did not belong to the originating request."""
+
+
+def correlate(result, principal, args):
+    if result.company != principal.company or result.customer_id != args.customer_id:
+        raise CorrelationError
+    if isinstance(result, ProposalResult):
+        expected = scoped_proposal_id(principal.company, principal.subject, args.customer_id, args.request_id)
+        absent = result.decision == "conflict" or (result.decision == "deny" and result.reason == "recovery_closed")
+        if (result.request_id != args.request_id or result.revision != args.expected_revision
+                or result.actor != f"mcp:{principal.company}:{principal.subject}"
+                or result.proposal_id != (None if absent else expected)):
+            raise CorrelationError
+    if isinstance(result, (ControlStatus, ReceiverReceipt)):
+        if result.proposal_id != args.proposal_id or result.revision != args.expected_revision:
+            raise CorrelationError
+    if isinstance(result, ControlStatus) and result.actor != args.expected_actor:
+        raise CorrelationError
 
 
 def build_app():
@@ -197,16 +218,15 @@ def build_app():
                     pid = str(args.proposal_id)
                     control = await request(client, "GET", f"{base}/customers/{cid}/proposals/{pid}",
                                             principal.bridge_token, ControlStatus)
+                    correlate(control, principal, args)
                     receipt = await request(client, "GET",
                                             f"{cfg.receiver_url.rstrip('/')}/mcp-receipts/customers/{cid}/effects/{pid}",
                                             principal.receipt_token, ReceiverReceipt, allow_missing=True)
-                    if control.company != principal.company or control.customer_id != args.customer_id:
-                        raise PermissionError("backend_scope_mismatch")
                     verification = "not_observed"
                     if receipt is not None:
-                        if (receipt.company != principal.company or receipt.customer_id != args.customer_id
-                                or receipt.proposal_id != args.proposal_id or not receipt.body_hash_valid
-                                or not control.mutation_hash or receipt.mutation_hash != control.mutation_hash):
+                        correlate(receipt, principal, args)
+                        if (not receipt.body_hash_valid or not control.mutation_hash
+                                or receipt.mutation_hash != control.mutation_hash):
                             verification = "mismatch"
                         elif (control.job_status == "succeeded" and not control.uncertain
                               and control.local_receipt == receipt.receipt
@@ -222,10 +242,12 @@ def build_app():
                                                 source="control_and_independent_receiver")
                     record("tool_completed", principal, name)
                     return success(result)
-                if result.company != principal.company or str(result.customer_id) != cid:
-                    raise PermissionError("backend_scope_mismatch")
+                correlate(result, principal, args)
                 record("tool_completed", principal, name)
                 return success(result)
+        except CorrelationError:
+            record("backend_correlation_rejected", principal, name)
+            return error("backend_correlation_failed")
         except PermissionError:
             record("backend_denied", principal, name)
             return error("backend_scope_or_object_denied")

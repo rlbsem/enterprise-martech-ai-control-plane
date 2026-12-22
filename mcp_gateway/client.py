@@ -67,7 +67,7 @@ async def call(client, name, args, expected_error=None):
     if expected_error:
         assert result.is_error, f"{name} unexpectedly succeeded"
         content = " ".join(getattr(c, "text", "") for c in result.content)
-        assert expected_error in content, f"unexpected error from {name}"
+        assert expected_error in content and result.structured_content is None, f"unexpected error from {name}"
         return {"rejected": expected_error}
     assert not result.is_error, f"{name} returned an error"
     assert isinstance(result.structured_content, dict), "missing structured tool result"
@@ -170,7 +170,8 @@ async def prepare():
         rejected["reverse_cross_company"] = await call(client, "get_customer_context",
                                                        {"customer_id": ids["good"]}, "scope_denied")
     async with connected(EVIDENCE, tokens["alice_evidence"], ["get_proposal_evidence"]) as (client, ev_discovery):
-        good_query = {"customer_id": ids["good"], "proposal_id": good["proposal"]["proposal_id"]}
+        good_query = {"customer_id": ids["good"], "proposal_id": good["proposal"]["proposal_id"],
+                      "expected_revision": good["proposal"]["revision"], "expected_actor": good["proposal"]["actor"]}
         pending = await call(client, "get_proposal_evidence", good_query)
         assert pending["verification"] == "not_observed" and pending["control"]["job_status"] is None
         assert not pending["control"]["approved"] and pending["receiver"] is None
@@ -178,6 +179,9 @@ async def prepare():
                                                        "tool_not_authorized")
         rejected["evidence_cross_scope"] = await call(
             client, "get_proposal_evidence", {**good_query, "customer_id": ids["other_b"]}, "scope_denied")
+        rejected["evidence_wrong_revision"] = await call(
+            client, "get_proposal_evidence", {**good_query, "expected_revision": good_query["expected_revision"] + 1},
+            "backend_correlation_failed")
         rejected["evidence_wrong_object"] = await call(
             client, "get_proposal_evidence", {**good_query, "customer_id": ids["missing"]},
             "backend_scope_or_object_denied")
@@ -235,7 +239,7 @@ async def observe():
     async with connected(EVIDENCE, data["tokens"]["alice_evidence"], ["get_proposal_evidence"]) as (client, _):
         for name, expected in statuses.items():
             p = prepared["cases"][name]["proposal"]
-            query = {"customer_id": p["customer_id"], "proposal_id": p["proposal_id"]}
+            query = {"customer_id": p["customer_id"], "proposal_id": p["proposal_id"], "expected_revision": p["revision"], "expected_actor": p["actor"]}
             for _ in range(90):
                 result = await call(client, "get_proposal_evidence", query)
                 if result["control"]["job_status"] == expected:
@@ -261,7 +265,7 @@ async def receiver_interruption():
     p = prepared["cases"]["good"]["proposal"]
     async with connected(EVIDENCE, data["tokens"]["alice_evidence"], ["get_proposal_evidence"]) as (client, _):
         rejection = await call(client, "get_proposal_evidence",
-                               {"customer_id": p["customer_id"], "proposal_id": p["proposal_id"]},
+                               {"customer_id": p["customer_id"], "proposal_id": p["proposal_id"], "expected_revision": p["revision"], "expected_actor": p["actor"]},
                                "backend_unavailable")
     write("receiver-interruption.json", {"receiver_stopped": True, "result": rejection, "redacted_wire": WIRE})
     print("Evidence MCP failed closed with the independent receiver stopped")
@@ -273,7 +277,7 @@ async def receiver_recovery():
     p = prepared["cases"]["good"]["proposal"]
     async with connected(EVIDENCE, data["tokens"]["alice_evidence"], ["get_proposal_evidence"]) as (client, _):
         recovered = await call(client, "get_proposal_evidence",
-                               {"customer_id": p["customer_id"], "proposal_id": p["proposal_id"]})
+                               {"customer_id": p["customer_id"], "proposal_id": p["proposal_id"], "expected_revision": p["revision"], "expected_actor": p["actor"]})
     assert recovered["verification"] == "verified" and recovered["receiver"] == prior["receiver"]
     assert recovered["control"]["mutation_hash"] == prior["control"]["mutation_hash"]
     write("receiver-recovery.json", {"same_verified_receipt_after_restart": True, "result": recovered,

@@ -31,5 +31,27 @@ def main():
           f"{len(recorded['source_sha256'])} historical source hashes")
 
 
+def verify_receiver_restart_archive():
+    archive = ROOT / "docs/evidence/mcp/receiver-restart-acceptance"
+    commit = "55ddeb3f70dabeae9c366d3d652dbddd456f5b40"
+    manifest = (archive / "manifest.json").read_bytes()
+    assert hashlib.sha256(manifest).hexdigest() == "9b3a01a1fc5ee4210fe34a7e3fe222623949bcdbaeda6b26331220e812c6ff6b"
+    record = json.loads(manifest)
+    assert record["commit"] == commit and record["github_run_id"] == "50971696289"
+    assert record["independent_effects"] == 2 and record["rejected_protocol_checks"] == 23
+    assert record["service_restart_replay"] and record["receiver_outage_failed_closed_and_recovered"]
+    assert len(record["zero_effect_cases"]) == 6
+    assert set(p.name for p in archive.iterdir()) == {"manifest.json", *record["artifact_sha256"]}
+    for name, expected in record["artifact_sha256"].items():
+        assert hashlib.sha256((archive / name).read_bytes()).hexdigest() == expected, name
+    for path, expected in record["source_sha256"].items():
+        assert sha(subprocess.check_output(["git", "show", f"{commit}:{path}"], cwd=ROOT)) == expected, path
+    assert json.loads((archive / "receiver-interruption.json").read_text())["result"]["rejected"] == "backend_unavailable"
+    assert json.loads((archive / "receiver-recovery.json").read_text())["same_verified_receipt_after_restart"]
+    print(f"Verified receiver-restart archive: {len(record['artifact_sha256'])} exact artifact hashes, "
+          f"{len(record['source_sha256'])} historical source hashes")
+
+
 if __name__ == "__main__":
     main()
+    verify_receiver_restart_archive()

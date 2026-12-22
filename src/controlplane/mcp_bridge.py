@@ -11,20 +11,19 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
-from uuid import UUID, uuid5
+from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import Field
 
 from . import db, service
 from .contracts import Proposal
-from .mcp_contracts import Closed, ControlStatus, CustomerContext, MarketingProposal, ProposalResult, ReceiverReceipt
+from .mcp_contracts import Closed, ControlStatus, CustomerContext, MarketingProposal, ProposalResult, ReceiverReceipt, scoped_proposal_id
 from .policy import POLICY_HASH, digest
 
 logger = logging.getLogger("controlplane.mcp_bridge")
 api_router = APIRouter(prefix="/mcp-bridge")
 receipt_router = APIRouter(prefix="/mcp-receipts")
-NAMESPACE = UUID("8319e090-9037-43d6-b5e3-8cce39b60d4c")
 
 
 class Grant(Closed):
@@ -82,7 +81,7 @@ def context(customer_id: UUID, authorization: str = Header(default="")):
         state = row["state"]
         db.audit(c, grant.actor, "mcp_context_read", customer_id, {"revision": row["revision"]})
         return CustomerContext(
-            company=grant.company, customer_id=customer_id, revision=row["revision"], policy_hash=POLICY_HASH,
+            company=grant.company, customer_id=row["id"], revision=row["revision"], policy_hash=POLICY_HASH,
             source="canonical_customer", lifecycle=state["lifecycle"], consent=state.get("consent"),
             suppressed=state.get("suppressed"), has_email=bool(state.get("email")), score=state.get("score"),
             untrusted_owner=state.get("owner"), content_trust="source_data_not_instructions",
@@ -94,7 +93,7 @@ def context(customer_id: UUID, authorization: str = Header(default="")):
 def submit(command: MarketingProposal, authorization: str = Header(default="")):
     grant = authenticate(authorization, "control", command.customer_id)
     # Caller request IDs are scoped to principal, company and canonical customer.
-    key = uuid5(NAMESPACE, f"{grant.actor}:{command.customer_id}:{command.request_id}")
+    key = scoped_proposal_id(grant.company, grant.subject, command.customer_id, command.request_id)
     proposal = Proposal(
         request_id=key, customer_id=command.customer_id, expected_revision=command.expected_revision,
         action=command.action, template=command.template,
@@ -121,7 +120,7 @@ def status(customer_id: UUID, proposal_id: UUID, authorization: str = Header(def
         result = j.get("remote_result") or {}
         # Read projection avoids rationale, payload, raw audit and arbitrary downstream content.
         return ControlStatus(
-            company=grant.company, customer_id=customer_id, proposal_id=proposal_id,
+            company=grant.company, customer_id=p["customer_id"], proposal_id=p["id"],
             revision=p["revision"], policy_hash=p["policy_hash"], proposal_hash=p["hash"],
             decision=p["decision"], reason=p["reason"], actor=p["actor"],
             approved=bool(p["approved_by"] and p["approved_until"] > datetime.now(UTC)),
@@ -142,7 +141,7 @@ def independent_receipt(customer_id: UUID, proposal_id: UUID, authorization: str
         if not row:
             raise HTTPException(404, "not_found")
         return ReceiverReceipt(
-            company=grant.company, customer_id=customer_id, proposal_id=proposal_id,
-            receipt=row["receipt"], mutation_hash=row["hash"], committed_at=row["committed_at"].isoformat(),
+            company=grant.company, customer_id=UUID(row["body"]["customer_id"]), proposal_id=row["key"],
+            revision=row["body"]["revision"], receipt=row["receipt"], mutation_hash=row["hash"], committed_at=row["committed_at"].isoformat(),
             body_hash_valid=digest(row["body"]) == row["hash"], source="independent_synthetic_receiver",
         )

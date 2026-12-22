@@ -6,16 +6,17 @@ x-core: &core
 x-mcp: &mcp
   image: ${COMPOSE_PROJECT_NAME}-mcp:acceptance
   build: {context: ., dockerfile: mcp_gateway/Dockerfile}
-x-tokens: &tokens '{"crm":"mcp-test-crm-only","consent":"mcp-test-consent-only","privacy":"mcp-test-privacy-only","scoring":"mcp-test-scoring-only","agent":"mcp-test-agent-only","approver":"mcp-test-approver-only","operator":"mcp-test-operator-only"}'
-x-app-dsn: &app-dsn postgresql://control_app:local-app-only@postgres:5432/control_mcp
-x-remote-dsn: &remote-dsn postgresql://synthetic_remote:local-remote-only@postgres:5432/control_mcp
+x-tokens: &tokens ${MCP_API_TOKENS:?Generate per-run credentials via run_acceptance.sh}
+x-app-dsn: &app-dsn postgresql://control_app:${MCP_APP_PASSWORD:?Required}@postgres:5432/control_mcp
+x-remote-dsn: &remote-dsn postgresql://synthetic_remote:${MCP_REMOTE_PASSWORD:?Required}@postgres:5432/control_mcp
 
 services:
   postgres:
+    networks: [data]
     image: postgres:17.11
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: local-admin-only
+      POSTGRES_PASSWORD: ${MCP_ADMIN_PASSWORD:?Required}
       POSTGRES_DB: control_mcp
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
@@ -24,15 +25,17 @@ services:
       timeout: 3s
       retries: 30
   migrate:
+    networks: [data]
     <<: *core
     command: ["python", "-m", "controlplane", "bootstrap-local"]
     environment:
-      CONTROL_ADMIN_DSN: postgresql://postgres:local-admin-only@postgres:5432/control_mcp
-      APP_DB_PASSWORD: local-app-only
-      REMOTE_DB_PASSWORD: local-remote-only
+      CONTROL_ADMIN_DSN: postgresql://postgres:${MCP_ADMIN_PASSWORD:?Required}@postgres:5432/control_mcp
+      APP_DB_PASSWORD: ${MCP_APP_PASSWORD:?Required}
+      REMOTE_DB_PASSWORD: ${MCP_REMOTE_PASSWORD:?Required}
     depends_on:
       postgres: {condition: service_healthy}
   api:
+    networks: [control_backend, data]
     <<: *core
     command: ["python", "-m", "uvicorn", "controlplane.mcp_api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
     environment:
@@ -48,12 +51,13 @@ services:
       timeout: 3s
       retries: 30
   remote:
+    networks: [receiver_backend, data]
     <<: *core
     command: ["python", "-m", "uvicorn", "controlplane.mcp_receiver:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
     environment:
       REMOTE_DSN: *remote-dsn
-      EXECUTOR_TOKEN: mcp-test-executor-only
-      INJECTOR_TOKEN: mcp-test-injector-only
+      EXECUTOR_TOKEN: ${MCP_EXECUTOR_TOKEN:?Required}
+      INJECTOR_TOKEN: ${MCP_INJECTOR_TOKEN:?Required}
       MCP_BRIDGE_GRANTS_FILE: /config/grants.json
     volumes: [remote-config:/config:ro]
     depends_on:
@@ -64,16 +68,18 @@ services:
       timeout: 3s
       retries: 30
   worker:
+    networks: [receiver_backend, data]
     <<: *core
     profiles: ["acceptance"]
     environment:
       CONTROL_DSN: *app-dsn
       DOWNSTREAM_URL: http://remote:8001
-      EXECUTOR_TOKEN: mcp-test-executor-only
+      EXECUTOR_TOKEN: ${MCP_EXECUTOR_TOKEN:?Required}
       REMOTE_TIMEOUT: "0.5"
     depends_on:
       remote: {condition: service_healthy}
   control-mcp:
+    networks: [control_frontend, control_backend]
     <<: *mcp
     environment:
       MCP_SERVER_CONFIG: /config/server.json
@@ -88,6 +94,7 @@ services:
       timeout: 3s
       retries: 30
   evidence-mcp:
+    networks: [evidence_frontend, control_backend, receiver_backend]
     <<: *mcp
     command: ["python", "-m", "uvicorn", "mcp_gateway.server:build_app", "--factory", "--host", "0.0.0.0", "--port", "8003", "--no-access-log"]
     environment:
@@ -103,12 +110,13 @@ services:
       timeout: 3s
       retries: 30
   fixture:
+    networks: [control_backend, receiver_backend, data]
     <<: *mcp
     profiles: ["acceptance"]
     entrypoint: ["python", "-m", "mcp_gateway.fixture"]
     environment:
       API_TOKENS: *tokens
-      INJECTOR_TOKEN: mcp-test-injector-only
+      INJECTOR_TOKEN: ${MCP_INJECTOR_TOKEN:?Required}
       REMOTE_DSN: *remote-dsn
     volumes:
       - control-config:/control-config
@@ -118,12 +126,35 @@ services:
       - host-config:/host-config
       - ./work/mcp-evidence:/evidence
   host:
+    networks: [control_frontend, evidence_frontend]
     <<: *mcp
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     profiles: ["acceptance"]
     entrypoint: ["python", "-m", "mcp_gateway.client"]
     volumes:
       - host-config:/host-config:ro
       - ./work/mcp-evidence:/evidence
+
+  correlation:
+    <<: *mcp
+    profiles: ["acceptance"]
+    network_mode: none
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["python", "-m", "mcp_gateway.correlation_acceptance"]
+    volumes: [./work/mcp-evidence:/evidence]
+
+networks:
+  control_frontend: {internal: true}
+  evidence_frontend: {internal: true}
+  control_backend: {internal: true}
+  receiver_backend: {internal: true}
+  data: {internal: true}
 
 volumes:
   pgdata:

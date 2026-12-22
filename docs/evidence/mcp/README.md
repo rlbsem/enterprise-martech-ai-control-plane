@@ -21,3 +21,15 @@ python mcp_gateway/check_archived_evidence.py
 ```
 
 Requires the original commit in Git history (full checkout). The verifier checks the archived manifest, every artifact hash and historical source hash rather than relabeling the evidence as a newer execution.
+
+
+## Receiver interruption and recovery acceptance
+
+The [subsequent successful feature-branch run](https://github.com/rlbsem/enterprise-martech-ai-control-plane/actions/runs/50971696289) is preserved separately and unchanged. Source: [`55ddeb3f70dabeae9c366d3d652dbddd456f5b40`](https://github.com/rlbsem/enterprise-martech-ai-control-plane/commit/55ddeb3f70dabeae9c366d3d652dbddd456f5b40). Original artifact [17511430317](https://github.com/rlbsem/enterprise-martech-ai-control-plane/actions/runs/50971696289/artifacts/17511430317); downloaded ZIP SHA-256 `fcc14484da01f8a061884821bb60163f79c68c6a72dd38eeaf00c52bf6495e01`.
+
+- [Manifest](receiver-restart-acceptance/manifest.json): 11 artifact hashes, 49 historical source hashes, 23 negative protocol checks.
+- [Receiver interruption](receiver-restart-acceptance/receiver-interruption.json) and [receiver recovery](receiver-restart-acceptance/receiver-recovery.json): actual receiver stop/start, fail-closed evidence call, identical independently verified receipt after restart.
+- [Independent SQL verification](receiver-restart-acceptance/independent-verification.json): two expected effects, one each, six no-effect cases.
+- [Full protocol, security and scenario evidence](receiver-restart-acceptance/).
+
+Both historical manifests and all original artifact bytes are checked independently by CI against their respective source commits. They are not presented as execution of the subsequent hardened source.
