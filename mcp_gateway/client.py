@@ -100,6 +100,8 @@ async def prepare():
     data = read(HOST)
     tokens, ids = data["tokens"], data["customers"]
     rejected = {}
+    head, body, signature = tokens["alice_control"].split(".")
+    forged = ".".join((head, body, ("A" if signature[0] != "A" else "B") + signature[1:]))
     for key, endpoint, token, code in (
         ("no_token", CONTROL, None, 401),
         ("wrong_audience", EVIDENCE, tokens["alice_control"], 401),
@@ -109,6 +111,7 @@ async def prepare():
         ("expired", CONTROL, tokens["expired"], 401),
         ("missing_connect_scope", CONTROL, tokens["no_connect"], 403),
         ("invalid_token", CONTROL, "not-a-token", 401),
+        ("forged_signature", CONTROL, forged, 401),
     ):
         rejected[key] = await unauthenticated(endpoint, token, code)
 
@@ -253,5 +256,31 @@ async def observe():
     print("Observed two verified receipts; revoked/stale blocked, unapproved/denied absent, exhausted dependency retries")
 
 
+async def receiver_interruption():
+    data, prepared = read(HOST), read(OUT / "prepared.json")
+    p = prepared["cases"]["good"]["proposal"]
+    async with connected(EVIDENCE, data["tokens"]["alice_evidence"], ["get_proposal_evidence"]) as (client, _):
+        rejection = await call(client, "get_proposal_evidence",
+                               {"customer_id": p["customer_id"], "proposal_id": p["proposal_id"]},
+                               "backend_unavailable")
+    write("receiver-interruption.json", {"receiver_stopped": True, "result": rejection, "redacted_wire": WIRE})
+    print("Evidence MCP failed closed with the independent receiver stopped")
+
+
+async def receiver_recovery():
+    data, prepared = read(HOST), read(OUT / "prepared.json")
+    prior = read(OUT / "observed.json")["good"]
+    p = prepared["cases"]["good"]["proposal"]
+    async with connected(EVIDENCE, data["tokens"]["alice_evidence"], ["get_proposal_evidence"]) as (client, _):
+        recovered = await call(client, "get_proposal_evidence",
+                               {"customer_id": p["customer_id"], "proposal_id": p["proposal_id"]})
+    assert recovered["verification"] == "verified" and recovered["receiver"] == prior["receiver"]
+    assert recovered["control"]["mutation_hash"] == prior["control"]["mutation_hash"]
+    write("receiver-recovery.json", {"same_verified_receipt_after_restart": True, "result": recovered,
+                                    "redacted_wire": WIRE})
+    print("Independent receiver restarted; the same durable receipt verified again")
+
+
 if __name__ == "__main__":
-    asyncio.run({"prepare": prepare, "interruption": interruption, "replay": replay, "observe": observe}[sys.argv[1]]())
+    asyncio.run({"prepare": prepare, "interruption": interruption, "replay": replay, "observe": observe,
+                 "receiver-interruption": receiver_interruption, "receiver-recovery": receiver_recovery}[sys.argv[1]]())

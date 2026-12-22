@@ -28,6 +28,10 @@ trap cleanup EXIT
 "${compose[@]}" run --rm --no-deps fixture review
 "${compose[@]}" up --no-build -d worker
 "${compose[@]}" run --rm --no-deps host observe
+"${compose[@]}" stop remote
+"${compose[@]}" run --rm --no-deps host receiver-interruption
+"${compose[@]}" up --no-build -d --wait remote
+"${compose[@]}" run --rm --no-deps host receiver-recovery
 "${compose[@]}" run --rm --no-deps fixture verify
 # Security diagnostics are deliberately restricted to fixed-category JSON logs.
 "${compose[@]}" logs --no-color --no-log-prefix control-mcp evidence-mcp api remote |     grep -E '^.*\{"event": "(token_rejected|tool_rejected|invalid_arguments|customer_scope_rejected|backend_denied|backend_unavailable|tool_completed|bridge_authentication_rejected|bridge_scope_rejected|bridge_configuration_unavailable)"'     > "$out/security-events.jsonl"

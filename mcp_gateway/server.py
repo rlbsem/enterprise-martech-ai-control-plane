@@ -99,7 +99,11 @@ class VerifiedTokens(TokenVerifier):
 
 
 def build_app():
-    cfg = Config.model_validate_json(Path(os.environ["MCP_SERVER_CONFIG"]).read_text())
+    try:
+        cfg = Config.model_validate_json(Path(os.environ["MCP_SERVER_CONFIG"]).read_text())
+    except (OSError, KeyError, ValidationError):
+        # Validation errors can contain credential-bearing input; never emit them.
+        raise RuntimeError("scope_configuration_unavailable") from None
     verifier = VerifiedTokens(cfg)
     # Configuration and credential overlap fail closed. No database or executor credentials are needed.
     expected = {CONNECT, READ, PROPOSE} if cfg.service == "control" else {CONNECT, EVIDENCE}

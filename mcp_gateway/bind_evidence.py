@@ -19,6 +19,8 @@ def main():
     proof = json.loads((OUT / "independent-verification.json").read_text())
     recovered = json.loads((OUT / "recovery.json").read_text())
     assert proof["verified"] and recovered["same_proposal_after_restart"]
+    assert json.loads((OUT / "receiver-interruption.json").read_text())["result"]["rejected"] == "backend_unavailable"
+    assert json.loads((OUT / "receiver-recovery.json").read_text())["same_verified_receipt_after_restart"]
     files = [
         ROOT / path for path in subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True).splitlines()
         if path.startswith(("mcp_gateway/", "src/controlplane/")) or
@@ -27,13 +29,15 @@ def main():
     assert subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT).strip() == b"", \
         "Source checkout must be clean for source-bound acceptance"
     artifact_names = ["backend-security.json", "prepared.json", "interruption.json", "recovery.json", "review.json",
-                      "observed.json", "observed-wire.json", "independent-verification.json", "security-events.jsonl"]
+                      "observed.json", "observed-wire.json", "independent-verification.json", "security-events.jsonl",
+                      "receiver-interruption.json", "receiver-recovery.json"]
     record = {
         "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "github_run_id": os.getenv("GITHUB_RUN_ID"), "executed_at": datetime.now(UTC).isoformat(),
         "sdk": prepared["sdk_version"], "transport": prepared["transport"], "client": prepared["client"],
         "rejected_protocol_checks": len(prepared["rejections"]), "independent_effects": len(proof["effects"]),
         "zero_effect_cases": proof["zero_effect_cases"], "service_restart_replay": True,
+        "receiver_outage_failed_closed_and_recovered": True,
         "source_sha256": {p.relative_to(ROOT).as_posix(): sha(p) for p in sorted(files)},
         "artifact_sha256": {name: sha(OUT / name) for name in artifact_names},
     }
