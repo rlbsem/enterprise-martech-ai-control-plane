@@ -1,0 +1,20 @@
+{
+  "authorized_mcp_tcp": [
+    "control-mcp",
+    "evidence-mcp"
+  ],
+  "backend_denials": {
+    "api": {
+      "dns_denied": true,
+      "direct_ip_connections_denied": 2
+    },
+    "remote": {
+      "dns_denied": true,
+      "direct_ip_connections_denied": 2
+    },
+    "postgres": {
+      "dns_denied": true,
+      "direct_ip_connections_denied": 1
+    }
+  }
+}

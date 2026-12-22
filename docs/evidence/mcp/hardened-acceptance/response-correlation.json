@@ -1,0 +1,63 @@
+{
+  "transport": "real MCP and real loopback HTTP; adversarial test-double backend",
+  "baseline_and_recovery_verified": true,
+  "rejected": {
+    "context_wrong_company": {
+      "rejected": "backend_correlation_failed"
+    },
+    "context_wrong_customer": {
+      "rejected": "backend_correlation_failed"
+    },
+    "submission_wrong_request": {
+      "rejected": "backend_correlation_failed"
+    },
+    "submission_wrong_proposal": {
+      "rejected": "backend_correlation_failed"
+    },
+    "submission_wrong_revision": {
+      "rejected": "backend_correlation_failed"
+    },
+    "submission_wrong_actor": {
+      "rejected": "backend_correlation_failed"
+    },
+    "submission_wrong_company": {
+      "rejected": "backend_correlation_failed"
+    },
+    "submission_wrong_customer": {
+      "rejected": "backend_correlation_failed"
+    },
+    "submission_missing_proposal": {
+      "rejected": "backend_correlation_failed"
+    },
+    "conflict_with_proposal": {
+      "rejected": "backend_correlation_failed"
+    },
+    "status_wrong_proposal": {
+      "rejected": "backend_correlation_failed"
+    },
+    "status_wrong_revision": {
+      "rejected": "backend_correlation_failed"
+    },
+    "status_wrong_actor": {
+      "rejected": "backend_correlation_failed"
+    },
+    "status_wrong_customer": {
+      "rejected": "backend_correlation_failed"
+    },
+    "status_wrong_company": {
+      "rejected": "backend_correlation_failed"
+    },
+    "receipt_wrong_proposal": {
+      "rejected": "backend_correlation_failed"
+    },
+    "receipt_wrong_revision": {
+      "rejected": "backend_correlation_failed"
+    },
+    "receipt_wrong_customer": {
+      "rejected": "backend_correlation_failed"
+    },
+    "receipt_wrong_company": {
+      "rejected": "backend_correlation_failed"
+    }
+  }
+}

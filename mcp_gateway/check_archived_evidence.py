@@ -52,6 +52,36 @@ def verify_receiver_restart_archive():
           f"{len(record['source_sha256'])} historical source hashes")
 
 
+def verify_hardened_archive():
+    archive = ROOT / "docs/evidence/mcp/hardened-acceptance"
+    commit = "4ae2fc16d97f8fc362424b237375f7953dc006ae"
+    manifest = (archive / "manifest.json").read_bytes()
+    assert hashlib.sha256(manifest).hexdigest() == "db5fca962f2ac688e302600ba048473c4347acbaf5b2059a42a7ff78ea5fe271"
+    record = json.loads(manifest)
+    assert record["commit"] == commit and record["github_run_id"] == "51141660681"
+    assert record["independent_effects"] == 2 and record["rejected_protocol_checks"] == 24
+    assert record["response_correlation_rejections"] == 19 and record["generated_distinct_credentials"] == 12
+    assert record["backend_direct_ip_denials"] == 5 and len(record["zero_effect_cases"]) == 6
+    assert record["service_restart_replay"] and record["receiver_outage_failed_closed_and_recovered"]
+    assert set(p.name for p in archive.iterdir()) == {"manifest.json", *record["artifact_sha256"]}
+    for name, expected in record["artifact_sha256"].items():
+        assert hashlib.sha256((archive / name).read_bytes()).hexdigest() == expected, name
+    for path, expected in record["source_sha256"].items():
+        assert sha(subprocess.check_output(["git", "show", f"{commit}:{path}"], cwd=ROOT)) == expected, path
+    correlation = json.loads((archive / "response-correlation.json").read_text())
+    credentials = json.loads((archive / "credential-isolation.json").read_text())
+    network = json.loads((archive / "network-security.json").read_text())
+    assert correlation["baseline_and_recovery_verified"] and len(correlation["rejected"]) == 19
+    assert all(r == {"rejected": "backend_correlation_failed"} for r in correlation["rejected"].values())
+    assert credentials["privileged_credentials_absent_from_host_and_gateways"] and credentials["all_networks_internal"]
+    assert len(network["authorized_mcp_tcp"]) == 2 and len(network["backend_denials"]) == 3
+    assert json.loads((archive / "receiver-interruption.json").read_text())["result"]["rejected"] == "backend_unavailable"
+    assert json.loads((archive / "receiver-recovery.json").read_text())["same_verified_receipt_after_restart"]
+    print(f"Verified hardened archive: {len(record['artifact_sha256'])} exact artifact hashes, "
+          f"{len(record['source_sha256'])} historical source hashes")
+
+
 if __name__ == "__main__":
     main()
     verify_receiver_restart_archive()
+    verify_hardened_archive()

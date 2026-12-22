@@ -1,0 +1,64 @@
+{
+  "same_verified_receipt_after_restart": true,
+  "result": {
+    "control": {
+      "company": "company-a",
+      "customer_id": "c8a9a6a1-ea4b-4bd7-80af-291f9a59bffb",
+      "proposal_id": "9306fba5-9bbb-5e9f-a22e-218bf1fd9322",
+      "revision": 3,
+      "policy_hash": "f6360ddf381e1f14bd52be2d5cf3163fe39bc8034a7371f3321568a8d8646c39",
+      "proposal_hash": "acfb457164bda5ca70da566e687b0c39f465b5448f1f2cb992e411a9b83b439f",
+      "decision": "approval",
+      "reason": "policy_allowed",
+      "actor": "mcp:company-a:alice",
+      "approved": true,
+      "approved_until": "2026-12-22T18:59:49.016153+00:00",
+      "job_status": "succeeded",
+      "job_reason": "remote_committed",
+      "attempts": 1,
+      "uncertain": false,
+      "mutation_hash": "4984f167edcbde13e829bb27fc1c237e8a3b8f08441cee318fba80a0370bd540",
+      "local_receipt": "71ebbb79-511b-4ec2-b1f8-b5079fe1d0a2",
+      "local_receipt_hash": "4984f167edcbde13e829bb27fc1c237e8a3b8f08441cee318fba80a0370bd540"
+    },
+    "receiver": {
+      "company": "company-a",
+      "customer_id": "c8a9a6a1-ea4b-4bd7-80af-291f9a59bffb",
+      "proposal_id": "9306fba5-9bbb-5e9f-a22e-218bf1fd9322",
+      "revision": 3,
+      "receipt": "71ebbb79-511b-4ec2-b1f8-b5079fe1d0a2",
+      "mutation_hash": "4984f167edcbde13e829bb27fc1c237e8a3b8f08441cee318fba80a0370bd540",
+      "committed_at": "2026-12-22T18:54:53.066109+00:00",
+      "body_hash_valid": true,
+      "source": "independent_synthetic_receiver"
+    },
+    "verification": "verified",
+    "source": "control_and_independent_receiver"
+  },
+  "redacted_wire": [
+    {
+      "endpoint": "http://evidence-mcp:8003/mcp",
+      "http": "POST",
+      "rpc_method": "initialize",
+      "http_status": 200
+    },
+    {
+      "endpoint": "http://evidence-mcp:8003/mcp",
+      "http": "POST",
+      "rpc_method": "notifications/initialized",
+      "http_status": 202
+    },
+    {
+      "endpoint": "http://evidence-mcp:8003/mcp",
+      "http": "POST",
+      "rpc_method": "tools/list",
+      "http_status": 200
+    },
+    {
+      "endpoint": "http://evidence-mcp:8003/mcp",
+      "http": "POST",
+      "rpc_method": "tools/call",
+      "http_status": 200
+    }
+  ]
+}

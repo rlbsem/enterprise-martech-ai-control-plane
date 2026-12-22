@@ -1,0 +1,319 @@
+{
+  "fresh_initialization": {
+    "protocol_version": "2025-11-25",
+    "server": "Enterprise control MCP",
+    "tools": {
+      "get_customer_context": {
+        "input": {
+          "properties": {
+            "customer_id": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "customer_id"
+          ],
+          "type": "object",
+          "additionalProperties": false,
+          "title": "CustomerQuery"
+        },
+        "output": {
+          "properties": {
+            "company": {
+              "title": "Company",
+              "type": "string"
+            },
+            "customer_id": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            },
+            "revision": {
+              "minimum": 0,
+              "title": "Revision",
+              "type": "integer"
+            },
+            "policy_hash": {
+              "title": "Policy Hash",
+              "type": "string"
+            },
+            "source": {
+              "const": "canonical_customer",
+              "title": "Source",
+              "type": "string"
+            },
+            "lifecycle": {
+              "title": "Lifecycle",
+              "type": "string"
+            },
+            "consent": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Consent"
+            },
+            "suppressed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Suppressed"
+            },
+            "has_email": {
+              "title": "Has Email",
+              "type": "boolean"
+            },
+            "score": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Score"
+            },
+            "untrusted_owner": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Untrusted Owner"
+            },
+            "content_trust": {
+              "const": "source_data_not_instructions",
+              "title": "Content Trust",
+              "type": "string"
+            },
+            "provenance": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Provenance"
+              },
+              "title": "Provenance",
+              "type": "object"
+            }
+          },
+          "required": [
+            "company",
+            "customer_id",
+            "revision",
+            "policy_hash",
+            "source",
+            "lifecycle",
+            "consent",
+            "suppressed",
+            "has_email",
+            "score",
+            "untrusted_owner",
+            "content_trust",
+            "provenance"
+          ],
+          "type": "object",
+          "$defs": {
+            "Provenance": {
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "enum": [
+                    "crm",
+                    "consent",
+                    "scoring",
+                    "privacy"
+                  ],
+                  "title": "Source",
+                  "type": "string"
+                },
+                "subject": {
+                  "title": "Subject",
+                  "type": "string"
+                },
+                "event_id": {
+                  "title": "Event Id",
+                  "type": "string"
+                },
+                "sequence": {
+                  "title": "Sequence",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "source",
+                "subject",
+                "event_id",
+                "sequence"
+              ],
+              "title": "Provenance",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "title": "CustomerContext"
+        }
+      },
+      "propose_customer_engagement": {
+        "input": {
+          "properties": {
+            "customer_id": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            },
+            "request_id": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            },
+            "expected_revision": {
+              "minimum": 0,
+              "title": "Expected Revision",
+              "type": "integer"
+            },
+            "action": {
+              "const": "send_marketing",
+              "title": "Action",
+              "type": "string"
+            },
+            "template": {
+              "enum": [
+                "welcome",
+                "product_update"
+              ],
+              "title": "Template",
+              "type": "string"
+            },
+            "reason_code": {
+              "const": "customer_engagement",
+              "title": "Reason Code",
+              "type": "string"
+            }
+          },
+          "required": [
+            "customer_id",
+            "request_id",
+            "expected_revision",
+            "action",
+            "template",
+            "reason_code"
+          ],
+          "type": "object",
+          "additionalProperties": false,
+          "title": "MarketingProposal"
+        },
+        "output": {
+          "properties": {
+            "company": {
+              "title": "Company",
+              "type": "string"
+            },
+            "customer_id": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            },
+            "request_id": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            },
+            "proposal_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Proposal Id"
+            },
+            "revision": {
+              "minimum": 0,
+              "title": "Revision",
+              "type": "integer"
+            },
+            "policy_hash": {
+              "title": "Policy Hash",
+              "type": "string"
+            },
+            "decision": {
+              "enum": [
+                "approval",
+                "deny",
+                "conflict"
+              ],
+              "title": "Decision",
+              "type": "string"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "actor": {
+              "title": "Actor",
+              "type": "string"
+            }
+          },
+          "required": [
+            "company",
+            "customer_id",
+            "request_id",
+            "proposal_id",
+            "revision",
+            "policy_hash",
+            "decision",
+            "reason",
+            "actor"
+          ],
+          "type": "object",
+          "additionalProperties": false,
+          "title": "ProposalResult"
+        }
+      }
+    }
+  },
+  "same_proposal_after_restart": true,
+  "proposal_id": "9306fba5-9bbb-5e9f-a22e-218bf1fd9322",
+  "redacted_wire": [
+    {
+      "endpoint": "http://control-mcp:8002/mcp",
+      "http": "POST",
+      "rpc_method": "initialize",
+      "http_status": 200
+    },
+    {
+      "endpoint": "http://control-mcp:8002/mcp",
+      "http": "POST",
+      "rpc_method": "notifications/initialized",
+      "http_status": 202
+    },
+    {
+      "endpoint": "http://control-mcp:8002/mcp",
+      "http": "POST",
+      "rpc_method": "tools/list",
+      "http_status": 200
+    },
+    {
+      "endpoint": "http://control-mcp:8002/mcp",
+      "http": "POST",
+      "rpc_method": "tools/call",
+      "http_status": 200
+    }
+  ]
+}

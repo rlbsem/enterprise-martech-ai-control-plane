@@ -33,3 +33,18 @@ The [subsequent successful feature-branch run](https://github.com/rlbsem/enterpr
 - [Full protocol, security and scenario evidence](receiver-restart-acceptance/).
 
 Both historical manifests and all original artifact bytes are checked independently by CI against their respective source commits. They are not presented as execution of the subsequent hardened source.
+
+
+## Final hardening acceptance
+
+The [successful hardening run](https://github.com/rlbsem/enterprise-martech-ai-control-plane/actions/runs/51141660681) is archived separately as the 15 original downloaded files. Source: [`4ae2fc16d97f8fc362424b237375f7953dc006ae`](https://github.com/rlbsem/enterprise-martech-ai-control-plane/commit/4ae2fc16d97f8fc362424b237375f7953dc006ae). Original artifact [17580619282](https://github.com/rlbsem/enterprise-martech-ai-control-plane/actions/runs/51141660681/artifacts/17580619282); downloaded ZIP SHA-256 `910fab2e2eb342802f26f38d1e8ea15680439ca57506225a7dd170e3e4d95ff7`.
+
+- [Manifest](hardened-acceptance/manifest.json): 14 artifact hashes and 53 historical source hashes. ZIP digest and every internal artifact hash checked against the downloaded bytes before publication.
+- [Network security](hardened-acceptance/network-security.json): both MCP endpoints reachable; all three backend DNS names and five direct private IP connections denied from the actual frontend-only host.
+- [Credential isolation](hardened-acceptance/credential-isolation.json): twelve distinct per-run privileged values, exact service placement, five internal networks, restricted mounts and no published ports; no privileged values in host/gateway configurations.
+- [Backend security](hardened-acceptance/backend-security.json): ten independent scope/privilege probes, including three JWT passthrough denials.
+- [Response correlation](hardened-acceptance/response-correlation.json): nineteen schema-valid inconsistent responses rejected over actual SDK MCP and isolated loopback HTTP, with valid baseline/recovery.
+- [Protocol evidence](hardened-acceptance/prepared.json): 24 negative protocol checks, plus [MCP interruption](hardened-acceptance/interruption.json) and [durable replay](hardened-acceptance/recovery.json).
+- [Independent receiver outage](hardened-acceptance/receiver-interruption.json) and [recovery](hardened-acceptance/receiver-recovery.json), [independent SQL verification](hardened-acceptance/independent-verification.json): same verified receipt after restart, exactly two expected effects and six no-effect cases.
+
+The archival commit adds these bytes and extends the read-only verifier. It does not relabel the evidence as a later source revision, and the two earlier evidence directories remain unchanged. Fresh CI tests the archived records and reruns the identical hardened runtime.
