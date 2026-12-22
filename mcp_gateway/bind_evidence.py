@@ -1,0 +1,45 @@
+"""Bind only successfully executed public synthetic evidence to the exact source checkout."""
+import hashlib
+import json
+import os
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "work/mcp-evidence"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def main():
+    prepared = json.loads((OUT / "prepared.json").read_text())
+    proof = json.loads((OUT / "independent-verification.json").read_text())
+    recovered = json.loads((OUT / "recovery.json").read_text())
+    assert proof["verified"] and recovered["same_proposal_after_restart"]
+    files = [
+        ROOT / path for path in subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True).splitlines()
+        if path.startswith(("mcp_gateway/", "src/controlplane/")) or
+        path in ("compose.mcp.yaml", "Dockerfile", "requirements.lock", ".github/workflows/mcp.yml")
+    ]
+    assert subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT).strip() == b"", \
+        "Source checkout must be clean for source-bound acceptance"
+    artifact_names = ["backend-security.json", "prepared.json", "interruption.json", "recovery.json", "review.json",
+                      "observed.json", "observed-wire.json", "independent-verification.json", "security-events.jsonl"]
+    record = {
+        "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "github_run_id": os.getenv("GITHUB_RUN_ID"), "executed_at": datetime.now(UTC).isoformat(),
+        "sdk": prepared["sdk_version"], "transport": prepared["transport"], "client": prepared["client"],
+        "rejected_protocol_checks": len(prepared["rejections"]), "independent_effects": len(proof["effects"]),
+        "zero_effect_cases": proof["zero_effect_cases"], "service_restart_replay": True,
+        "source_sha256": {p.relative_to(ROOT).as_posix(): sha(p) for p in sorted(files)},
+        "artifact_sha256": {name: sha(OUT / name) for name in artifact_names},
+    }
+    (OUT / "manifest.json").write_text(json.dumps(record, indent=2) + "\n")
+    print(json.dumps({k: v for k, v in record.items() if not k.endswith("sha256")}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

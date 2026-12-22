@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from . import db, operations, service
 from .contracts import Approval, Link, Proposal, Resolution, SourceEvent
+from .mcp_bridge import api_router as mcp_bridge_router
 
 
 def principal(authorization: str = Header(default="")):
@@ -42,6 +43,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Enterprise customer control plane", version="1.0.0", lifespan=lifespan)
+app.include_router(mcp_bridge_router)
 
 
 @app.middleware("http")

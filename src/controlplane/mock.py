@@ -15,9 +15,11 @@ from psycopg.types.json import Jsonb
 
 from . import db
 from .contracts import FailurePlan, Mutation
+from .mcp_bridge import receipt_router
 from .policy import digest
 
 app = FastAPI(title="Synthetic downstream (no SaaS connection)")
+app.include_router(receipt_router)
 
 
 def executor(authorization: str = Header(default="")):

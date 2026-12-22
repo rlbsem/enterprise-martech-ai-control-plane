@@ -1,0 +1,134 @@
+name: governed-mcp-acceptance
+
+x-core: &core
+  image: ${COMPOSE_PROJECT_NAME}-control:acceptance
+  build: {context: ., dockerfile: Dockerfile}
+x-mcp: &mcp
+  image: ${COMPOSE_PROJECT_NAME}-mcp:acceptance
+  build: {context: ., dockerfile: mcp_gateway/Dockerfile}
+x-tokens: &tokens '{"crm":"mcp-test-crm-only","consent":"mcp-test-consent-only","privacy":"mcp-test-privacy-only","scoring":"mcp-test-scoring-only","agent":"mcp-test-agent-only","approver":"mcp-test-approver-only","operator":"mcp-test-operator-only"}'
+x-app-dsn: &app-dsn postgresql://control_app:local-app-only@postgres:5432/control_mcp
+x-remote-dsn: &remote-dsn postgresql://synthetic_remote:local-remote-only@postgres:5432/control_mcp
+
+services:
+  postgres:
+    image: postgres:17.11
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: local-admin-only
+      POSTGRES_DB: control_mcp
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d control_mcp"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  migrate:
+    <<: *core
+    command: ["python", "-m", "controlplane", "bootstrap-local"]
+    environment:
+      CONTROL_ADMIN_DSN: postgresql://postgres:local-admin-only@postgres:5432/control_mcp
+      APP_DB_PASSWORD: local-app-only
+      REMOTE_DB_PASSWORD: local-remote-only
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    <<: *core
+    command: ["python", "-m", "uvicorn", "controlplane.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      CONTROL_DSN: *app-dsn
+      API_TOKENS: *tokens
+      MCP_BRIDGE_GRANTS_FILE: /config/grants.json
+    volumes: [api-config:/config:ro]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  remote:
+    <<: *core
+    command: ["python", "-m", "uvicorn", "controlplane.mock:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
+    environment:
+      REMOTE_DSN: *remote-dsn
+      EXECUTOR_TOKEN: mcp-test-executor-only
+      INJECTOR_TOKEN: mcp-test-injector-only
+      MCP_BRIDGE_GRANTS_FILE: /config/grants.json
+    volumes: [remote-config:/config:ro]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  worker:
+    <<: *core
+    profiles: ["acceptance"]
+    environment:
+      CONTROL_DSN: *app-dsn
+      DOWNSTREAM_URL: http://remote:8001
+      EXECUTOR_TOKEN: mcp-test-executor-only
+      REMOTE_TIMEOUT: "0.5"
+    depends_on:
+      remote: {condition: service_healthy}
+  control-mcp:
+    <<: *mcp
+    environment:
+      MCP_SERVER_CONFIG: /config/server.json
+    volumes: [control-config:/config:ro]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://control-mcp:8002/.well-known/oauth-protected-resource/mcp')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  evidence-mcp:
+    <<: *mcp
+    command: ["python", "-m", "uvicorn", "mcp_gateway.server:build_app", "--factory", "--host", "0.0.0.0", "--port", "8003", "--no-access-log"]
+    environment:
+      MCP_SERVER_CONFIG: /config/server.json
+    volumes: [evidence-config:/config:ro]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://evidence-mcp:8003/.well-known/oauth-protected-resource/mcp')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  fixture:
+    <<: *mcp
+    profiles: ["acceptance"]
+    entrypoint: ["python", "-m", "mcp_gateway.fixture"]
+    environment:
+      API_TOKENS: *tokens
+      INJECTOR_TOKEN: mcp-test-injector-only
+      REMOTE_DSN: *remote-dsn
+    volumes:
+      - control-config:/control-config
+      - evidence-config:/evidence-config
+      - api-config:/api-config
+      - remote-config:/remote-config
+      - host-config:/host-config
+      - ./work/mcp-evidence:/evidence
+  host:
+    <<: *mcp
+    profiles: ["acceptance"]
+    entrypoint: ["python", "-m", "mcp_gateway.client"]
+    volumes:
+      - host-config:/host-config:ro
+      - ./work/mcp-evidence:/evidence
+
+volumes:
+  pgdata:
+  api-config:
+  remote-config:
+  control-config:
+  evidence-config:
+  host-config:
