@@ -13,6 +13,14 @@ def historical_source(root, name):
             raw = (root / entry["path"]).read_bytes()
             assert hashlib.sha256(raw).hexdigest() == entry["sha256"], name
             return raw
+    # The recorded arrival review used this exact pre-handoff limiter at
+    # b176cf3be3d8f606f0c6729bfc7e37878318a9a3. Keep shallow checkouts verifiable.
+    if name == "src/controlplane/capacity.py":
+        archive = (root / "tests/fixtures/arrival-review/capacity.py").read_bytes()
+        assert hashlib.sha256(archive).hexdigest() == (
+            "cf863c9be399c0d5b3b5687fbd0dd5131800338fc6c35b68d80bfad702221f4f"
+        ), name
+        return archive
     # The Ohio deployment configuration changes the live release manifest validator.
     # Historical dependency-isolation workloads must still resolve the exact
     # original release.py bytes captured at their source revision, not current

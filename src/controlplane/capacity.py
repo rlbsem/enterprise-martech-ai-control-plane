@@ -23,17 +23,28 @@ class Client:
 
     def __init__(self, client, route):
         self.client, self.route = client, route
+        self.miss = None
+
+    def close(self):
+        # Revalidation can refuse a mutation, or admission can defer it.
+        if self.miss is not None:
+            release(self.route, self.miss, False)
+            self.miss = None
 
     def request(self, method, path, **kwargs):
-        token = acquire(self.route, "receipt" if method == "GET" else "dispatch")
+        token = acquire(self.route, "receipt" if method == "GET" else "dispatch", after=self.miss)
         if token is None:
             raise Deferred()
+        self.miss = None
         failed = True
         cooldown = 2
         try:
             kwargs["headers"] = {**kwargs.get("headers", {}), "X-Capacity-Permit": str(token)}
             response = self.client.request(method, path, **kwargs)
             failed = response.status_code == 429 or response.status_code >= 500
+            if method == "GET" and response.status_code == 404:
+                # Keep the live slot through prepare(). No DB transaction spans HTTP.
+                self.miss = token
             if response.status_code == 429:
                 try:
                     cooldown = max(1, min(300, int(response.headers.get("Retry-After", "5"))))
@@ -43,7 +54,8 @@ class Client:
         except httpx.TransportError:
             raise
         finally:
-            release(self.route, token, failed, cooldown)
+            if self.miss is None:
+                release(self.route, token, failed, cooldown)
 
     def get(self, path, **kwargs):
         return self.request("GET", path, **kwargs)
@@ -126,7 +138,7 @@ def destination(job):
     return route
 
 
-def acquire(route, kind):
+def acquire(route, kind, *, after=None):
     with db.connect() as c:
         c.execute(
             "INSERT INTO cp.capacity_state(destination) VALUES (%s) ON CONFLICT DO NOTHING", (route["id"],)
@@ -142,14 +154,45 @@ def acquire(route, kind):
             (route["id"],),
         )
         live = c.execute(
-            "SELECT count(*) AS n FROM cp.request_permits WHERE destination=%s", (route["id"],)
-        ).fetchone()["n"]
+            """SELECT count(*) AS n, count(*) FILTER (WHERE kind='receipt') AS lookups
+            FROM cp.request_permits WHERE destination=%s""",
+            (route["id"],),
+        ).fetchone()
         # A backwards wall-clock adjustment cannot reopen a previously spent bucket.
         state["now_window"] = max(state["now_window"], state["window_id"])
         used = state["used"] if state["window_id"] == state["now_window"] else 0
-        limit = route["requests_per_second"] - int(kind == "dispatch")
-        if not state["eligible"] or used >= limit or live >= route["concurrency"]:
+        same_window = False
+        if after is not None:
+            receipt = c.execute(
+                """SELECT r.window_id FROM cp.request_permits p JOIN cp.capacity_requests r USING(token)
+                WHERE p.token=%s AND p.destination=%s AND p.kind='receipt'""",
+                (after, route["id"]),
+            ).fetchone()
+            if kind != "dispatch" or not receipt:
+                return None
+            same_window = receipt["window_id"] == state["now_window"]
+        # Protect follow-up capacity from competing GETs. Only a live lookup in
+        # this very bucket can satisfy the dispatch's receipt reservation.
+        replacing = int(after is not None)
+        reserved = live["lookups"] - replacing
+        if kind == "receipt" and reserved:
+            # Do not start another pair with only one spare slot. A lone
+            # receipt may still use the last slot to reconcile a committed effect.
+            reserved += 1
+        elif kind == "dispatch" and not same_window:
+            reserved = max(1, reserved)
+        if (
+            not state["eligible"]
+            or used + reserved >= route["requests_per_second"]
+            or live["n"] - replacing >= route["concurrency"]
+        ):
             return None
+        if after is not None:
+            # Exchange atomically, including when concurrency is one. Both calls
+            # retain distinct immutable request and completion records.
+            if not c.execute("DELETE FROM cp.request_permits WHERE token=%s", (after,)).rowcount:
+                return None
+            c.execute("INSERT INTO cp.capacity_completions(token,failed) VALUES (%s,false)", (after,))
         token = uuid4()
         c.execute(
             "INSERT INTO cp.request_permits VALUES (%s,%s,clock_timestamp()+interval '30 seconds',%s)",
