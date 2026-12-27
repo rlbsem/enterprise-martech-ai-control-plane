@@ -1,5 +1,6 @@
 """Leased PostgreSQL outbox, stable remote idempotency, and uncertain-outcome reconciliation."""
 
+from contextlib import ExitStack
 import os
 import random
 import time
@@ -97,9 +98,10 @@ def execute(job):
     if route and not 0 < timeout <= 5:
         raise ValueError("capacity_requires_bounded_timeout")
     with httpx.Client(base_url=url, headers={"Authorization": f"Bearer {token}"}, timeout=timeout,
-                      trust_env=False) as client:
+                      trust_env=False) as client, ExitStack() as cleanup:
         if route:
             client = capacity.Client(client, route)
+            cleanup.callback(client.close)
         try:
             if job["uncertain"]:
                 response = client.get(f"/effects/{job['id']}")
