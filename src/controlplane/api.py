@@ -10,7 +10,9 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import db, operations, service
+from opentelemetry.trace import SpanKind
+
+from . import db, observability, operations, service
 from .contracts import Approval, Link, Proposal, Resolution, SourceEvent
 
 
@@ -46,16 +48,34 @@ app = FastAPI(title="Enterprise customer control plane", version="1.0.0", lifesp
 
 @app.middleware("http")
 async def observe_errors(request, call_next):
-    try:
-        response = await call_next(request)
-    except Exception:
-        if os.environ.get("ENABLE_METRICS") == "1":
+    parent_ctx = observability.extract_trace_context(request.headers)
+    route_path = request.url.path
+    with observability.traced(
+        f"controlplane.api {request.method}",
+        kind=SpanKind.SERVER,
+        parent_context=parent_ctx,
+        attributes={
+            "cp.service": "api",
+            "cp.http.method": request.method,
+            "cp.http.route": route_path,
+        },
+        tracer_name="controlplane.api",
+    ) as span:
+        try:
+            response = await call_next(request)
+        except Exception:
+            observability.set_safe_attributes(span, {"cp.http.status_code": 503, "cp.reason": "dependency_unavailable"})
+            if os.environ.get("ENABLE_METRICS") == "1":
+                operations.emit({"ApiError": 1}, "api", os.environ["ENVIRONMENT"])
+            # Never send DSNs, SQL payloads or authentication material to runtime logs.
+            return JSONResponse(status_code=503, content={"error": "dependency_unavailable"})
+        observability.set_safe_attributes(span, {"cp.http.status_code": response.status_code})
+        tp = observability.current_traceparent()
+        if tp:
+            response.headers["traceparent"] = tp
+        if response.status_code >= 500 and os.environ.get("ENABLE_METRICS") == "1":
             operations.emit({"ApiError": 1}, "api", os.environ["ENVIRONMENT"])
-        # Never send DSNs, SQL payloads or authentication material to runtime logs.
-        return JSONResponse(status_code=503, content={"error": "dependency_unavailable"})
-    if response.status_code >= 500 and os.environ.get("ENABLE_METRICS") == "1":
-        operations.emit({"ApiError": 1}, "api", os.environ["ENVIRONMENT"])
-    return response
+        return response
 
 
 @app.exception_handler(ValueError)

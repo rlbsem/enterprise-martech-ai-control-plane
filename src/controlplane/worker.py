@@ -9,7 +9,9 @@ from uuid import uuid4
 import httpx
 from psycopg.types.json import Jsonb
 
-from . import capacity, db, operations
+from opentelemetry.trace import SpanKind, Status, StatusCode
+
+from . import capacity, db, observability, operations
 from .policy import POLICY, digest
 from .service import valid_proposal
 
@@ -34,7 +36,8 @@ def claim(lease_seconds=30):
         return row
 
 
-def finish(job, status, reason, remote_result=None, uncertain=None, delay=None):
+def finish(job, status, reason, remote_result=None, uncertain=None, delay=None, destination="default"):
+    recovery_ms = None
     with db.connect() as c:
         current = c.execute("SELECT * FROM cp.jobs WHERE id=%s FOR UPDATE", (job["id"],)).fetchone()
         if current["lease_token"] != job["lease_token"] or current["status"] != "leased":
@@ -49,8 +52,26 @@ def finish(job, status, reason, remote_result=None, uncertain=None, delay=None):
         if status in ("dead", "blocked"):
             category = reason if reason in ("retry_exhausted", "remote_rejected") else "execution_blocked"
             db.exception(c, category, job["id"], {"reason": reason, "uncertain": current["uncertain"]})
+        if reason == "reconciled_committed_effect":
+            recovery_ms = observability.mark_job_recovered(c, job["id"])
         db.audit(c, "executor", "execution_result", job["id"],
                  {"status": status, "reason": reason, "attempt": current["attempts"], "remote": remote_result})
+    attrs = {
+        "cp.service": "worker",
+        "cp.intent_id": str(job["id"]),
+        "cp.destination": destination,
+        "cp.status": status,
+        "cp.reason": reason,
+        "cp.attempt": current["attempts"],
+        "cp.uncertain": bool(current["uncertain"] if uncertain is None else uncertain),
+        "cp.receipt_id": str((remote_result or {}).get("receipt")) if (remote_result or {}).get("receipt") else None,
+        "cp.recovery_latency_ms": recovery_ms,
+    }
+    with observability.traced("cp.worker.finish", attributes=attrs, tracer_name="controlplane.worker"):
+        if reason == "reconciled_committed_effect":
+            observability.record_metric("recoveries", 1, {"cp.destination": destination, "cp.reason": reason})
+            if recovery_ms is not None:
+                observability.record_metric("recovery_latency", recovery_ms, {"cp.destination": destination})
     if os.environ.get("ENABLE_METRICS") == "1":
         metrics = {"Retry": int(status == "retry"),
                    "DependencyFailure": int(reason in ("remote_rejected", "remote_server_error",
@@ -81,6 +102,7 @@ def prepare(job):
             return None, "mutation_changed"
         # Commit intent BEFORE networking. A killed worker leaves a reconcilable record.
         c.execute("UPDATE cp.jobs SET mutation=%s,uncertain=true WHERE id=%s", (Jsonb(mutation), job["id"]))
+        observability.mark_job_uncertain(c, job["id"])
         db.audit(c, "executor", "dispatch_authorized", job["id"],
                  {"revision": row["revision"], "mutation_hash": digest(mutation), "attempt": current["attempts"]})
         return mutation, None
@@ -92,57 +114,126 @@ def execute(job):
     except ValueError as exc:
         finish(job, 'blocked', str(exc))
         return
+    dest_name = route["id"] if route else "default"
+    with db.connect() as c:
+        trace_row = observability.load_job_trace(c, job["id"])
+    parent_ctx = (
+        observability.context_from_traceparent(trace_row["traceparent"], trace_row.get("tracestate"))
+        if trace_row else None
+    )
     url = (route["url"] if route else os.environ["DOWNSTREAM_URL"]).rstrip("/")
     token = os.environ[route["credential_env"] if route else "EXECUTOR_TOKEN"]
     timeout = float(os.environ.get("REMOTE_TIMEOUT", "2"))
     if route and not 0 < timeout <= 5:
         raise ValueError("capacity_requires_bounded_timeout")
-    with httpx.Client(base_url=url, headers={"Authorization": f"Bearer {token}"}, timeout=timeout,
-                      trust_env=False) as client, ExitStack() as cleanup:
-        if route:
-            client = capacity.Client(client, route)
-            cleanup.callback(client.close)
-        try:
-            if job["uncertain"]:
-                response = client.get(f"/effects/{job['id']}")
-                if response.status_code == 200:
+    with observability.traced(
+        "cp.worker.execute",
+        parent_context=parent_ctx,
+        attributes={
+            "cp.service": "worker",
+            "cp.intent_id": str(job["id"]),
+            "cp.destination": dest_name,
+            "cp.attempt": job["attempts"],
+            "cp.uncertain": bool(job["uncertain"]),
+        },
+        tracer_name="controlplane.worker",
+    ):
+        with httpx.Client(base_url=url, headers={"Authorization": f"Bearer {token}"}, timeout=timeout,
+                          trust_env=False) as client, ExitStack() as cleanup:
+            if route:
+                client = capacity.Client(client, route)
+                cleanup.callback(client.close)
+            try:
+                if job["uncertain"]:
+                    t0 = time.monotonic()
+                    with observability.traced(
+                        "cp.worker.reconcile",
+                        kind=SpanKind.CLIENT,
+                        attributes={
+                            "cp.service": "worker",
+                            "cp.intent_id": str(job["id"]),
+                            "cp.destination": dest_name,
+                            "cp.http.method": "GET",
+                            "cp.http.route": "/effects/{id}",
+                        },
+                        tracer_name="controlplane.worker",
+                    ) as rspan:
+                        response = client.get(f"/effects/{job['id']}", headers=observability.inject_trace_headers())
+                        observability.set_safe_attributes(rspan, {
+                            "cp.http.status_code": response.status_code,
+                            "cp.dispatch_latency_ms": observability.elapsed_ms(t0),
+                        })
+                        if response.status_code >= 500:
+                            rspan.set_status(Status(StatusCode.ERROR, "reconciliation_unavailable"))
+                    if response.status_code == 200:
+                        result = response.json()
+                        if not job["mutation"] or result.get("hash") != digest(job["mutation"]):
+                            finish(job, "dead", "remote_identity_conflict", destination=dest_name)
+                        else:
+                            # This reports an existing fact, not permission for a new action.
+                            finish(job, "succeeded", "reconciled_committed_effect", result, uncertain=False, destination=dest_name)
+                        return
+                    if response.status_code != 404:
+                        finish(job, "retry", "reconciliation_unavailable", destination=dest_name)
+                        return
+                with observability.traced(
+                    "cp.worker.prepare",
+                    attributes={"cp.service": "worker", "cp.intent_id": str(job["id"]), "cp.destination": dest_name},
+                    tracer_name="controlplane.worker",
+                ):
+                    mutation, reason = prepare(job)
+                if reason:
+                    if reason == "recovery_closed":
+                        finish(job, "retry", reason, delay=1, destination=dest_name)
+                    elif reason != "lease_lost":
+                        finish(job, "blocked", reason, destination=dest_name)
+                    return
+                t0 = time.monotonic()
+                with observability.traced(
+                    "cp.worker.dispatch",
+                    kind=SpanKind.CLIENT,
+                    attributes={
+                        "cp.service": "worker",
+                        "cp.intent_id": str(job["id"]),
+                        "cp.destination": dest_name,
+                        "cp.attempt": job["attempts"],
+                        "cp.http.method": "POST",
+                        "cp.http.route": "/effects",
+                    },
+                    tracer_name="controlplane.worker",
+                ) as dspan:
+                    req_headers = observability.inject_trace_headers({"Idempotency-Key": str(job["id"])})
+                    response = client.post("/effects", headers=req_headers, json=mutation)
+                    lat_ms = observability.elapsed_ms(t0)
+                    observability.set_safe_attributes(dspan, {
+                        "cp.http.status_code": response.status_code,
+                        "cp.dispatch_latency_ms": lat_ms,
+                    })
+                    observability.record_metric("dispatches", 1, {"cp.destination": dest_name})
+                    observability.record_metric("dispatch_latency", lat_ms, {"cp.destination": dest_name})
+                    if response.status_code == 429 or response.status_code >= 500:
+                        dspan.set_status(Status(StatusCode.ERROR, f"http_{response.status_code}"))
+                        observability.record_metric("dest_errors", 1, {"cp.destination": dest_name})
+                if response.status_code in (200, 201):
                     result = response.json()
-                    if not job["mutation"] or result.get("hash") != digest(job["mutation"]):
-                        finish(job, "dead", "remote_identity_conflict")
+                    if result.get("hash") != digest(mutation):
+                        finish(job, "dead", "remote_identity_conflict", destination=dest_name)
                     else:
-                        # This reports an existing fact, not permission for a new action.
-                        finish(job, "succeeded", "reconciled_committed_effect", result, uncertain=False)
-                    return
-                if response.status_code != 404:
-                    finish(job, "retry", "reconciliation_unavailable")
-                    return
-            mutation, reason = prepare(job)
-            if reason:
-                if reason == "recovery_closed":
-                    finish(job, "retry", reason, delay=1)
-                elif reason != "lease_lost":
-                    finish(job, "blocked", reason)
-                return
-            response = client.post("/effects", headers={"Idempotency-Key": str(job["id"])}, json=mutation)
-            if response.status_code in (200, 201):
-                result = response.json()
-                if result.get("hash") != digest(mutation):
-                    finish(job, "dead", "remote_identity_conflict")
+                        finish(job, "succeeded", "remote_committed", result, uncertain=False, destination=dest_name)
+                elif response.status_code == 429:
+                    try:
+                        delay = max(1, min(300, int(response.headers.get("Retry-After", "5"))))
+                    except ValueError:
+                        delay = 5
+                    finish(job, "retry", "rate_limited", uncertain=False, delay=delay, destination=dest_name)
+                elif response.status_code in (400, 401, 403, 404, 409, 422):
+                    finish(job, "dead", "remote_rejected", uncertain=False, destination=dest_name)
                 else:
-                    finish(job, "succeeded", "remote_committed", result, uncertain=False)
-            elif response.status_code == 429:
-                try:
-                    delay = max(1, min(300, int(response.headers.get("Retry-After", "5"))))
-                except ValueError:
-                    delay = 5
-                finish(job, "retry", "rate_limited", uncertain=False, delay=delay)
-            elif response.status_code in (400, 401, 403, 404, 409, 422):
-                finish(job, "dead", "remote_rejected", uncertain=False)
-            else:
-                finish(job, "retry", "remote_server_error")
-        except (httpx.TransportError, ValueError, KeyError):
-            # Do not persist raw exceptions: URLs, proxy configuration and headers can contain credentials.
-            finish(job, "retry", "remote_outcome_unknown")
+                    finish(job, "retry", "remote_server_error", destination=dest_name)
+            except (httpx.TransportError, ValueError, KeyError):
+                # Do not persist raw exceptions: URLs, proxy configuration and headers can contain credentials.
+                observability.record_metric("dest_errors", 1, {"cp.destination": dest_name})
+                finish(job, "retry", "remote_outcome_unknown", destination=dest_name)
 
 
 def once():

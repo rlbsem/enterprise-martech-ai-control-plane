@@ -18,6 +18,10 @@ Start with [executed recovery acceptance](docs/evidence/cloud-recovery/README.md
 
 The opt-in MCP extension exposes scoped customer context, typed proposals and independent receipt verification over actual Streamable HTTP. It retains the existing source authority, approval, PostgreSQL outbox, worker and recovery semantics. See [MCP architecture, threat model and reproducible acceptance](docs/mcp-architecture.md).
 
+## Distributed Observability and Service-Level Assurance
+
+An opt-in OpenTelemetry tracing, metrics and SLI/SLO extension propagates W3C `traceparent` context across API intake, approval, durable PostgreSQL outbox persistence (`cp.job_trace_context`), worker dispatch, reconciliation lookups and downstream receivers. It enforces a fail-closed attribute allow-list and PII/secret filter, evaluates per-destination availability/latency error budgets and burn rates, and ships a local OpenTelemetry Collector, Jaeger and Prometheus stack (`compose.observability.yaml`). See [Distributed Observability and SLO Assurance](docs/observability.md).
+
 ## Governing changes across business systems
 
 **Professional application:** I have designed and delivered shared integration and governance infrastructure for **private equity sponsors and multi-brand operators**. Their acquired businesses retain their own CRMs, operational platforms and financial systems, while the shared control layer enables consistent identities, governed updates, portfolio visibility and recoverable synchronization. This public Python/PostgreSQL system makes the underlying field ownership, No-Regress Logic, independent receipts and crash recovery inspectable.
@@ -166,6 +170,7 @@ python scripts/validate_infra.py
 | Leases and reconciliation | [Worker](src/controlplane/worker.py), [failure model](docs/failures.md), [tests](tests/test_execution.py) |
 | Deployment and security | [Terraform](infra/aws), [runtime bootstrap](src/controlplane/cloud.py), [release gate](src/controlplane/release.py) |
 | Restore and operations | [Read-only comparison](src/controlplane/operations.py), [PITR tool](src/controlplane/restore.py), [runbook](docs/cloud-operations.md) |
+| Observability and SLOs | [OTel instrumentation](src/controlplane/observability.py), [SLO evaluator](src/controlplane/slo.py), [observability guide](docs/observability.md), [offline demo](scripts/verify_observability.py) |
 | Verification | [Generated test proof](docs/evidence/verification.json), [infrastructure checks](docs/evidence/infrastructure/verification.json), [validation guide](docs/validation.md), [GitHub Actions](https://github.com/rlbsem/enterprise-martech-ai-control-plane/actions) |
 
 The isolated guard, image bootstrap, native SQL runtime and retained-backup RDS restore executed and were subsequently cleaned up. The [earlier retained-two-instance run](docs/evidence/aws-readiness/retained-two-instance/native-outcome/README.md) did not verify the final application recovery gate. The [subsequent native AWS application acceptance](docs/evidence/cloud-recovery/native-application-2026-10-28/README.md) verified both blocked recovery and safe resumption. Production ECS services, HTTPS ingress and Multi-AZ failover remain [separate acceptance requirements](docs/cloud-operations.md).

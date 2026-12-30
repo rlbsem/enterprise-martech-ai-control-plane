@@ -49,9 +49,18 @@ def migrate(dsn):
         if not applied:
             c.execute(recovery)
             c.execute("INSERT INTO public.schema_migrations VALUES (3,%s)", (digest(recovery),))
+        obs = Path(__file__).with_name("observability.sql").read_text(encoding="utf-8")
+        applied = c.execute("SELECT hash FROM public.schema_migrations WHERE version=4").fetchone()
+        if applied and applied["hash"] != digest(obs):
+            raise RuntimeError("Applied migration 4 changed")
+        if not applied:
+            c.execute(obs)
+            c.execute("INSERT INTO public.schema_migrations VALUES (4,%s)", (digest(obs),))
         for role in ("control_api", "control_worker"):
             if c.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone():
                 c.execute(psycopg.sql.SQL("GRANT EXECUTE ON FUNCTION cp.execution_open() TO {}")
+                          .format(psycopg.sql.Identifier(role)))
+                c.execute(psycopg.sql.SQL("GRANT SELECT,INSERT,UPDATE ON cp.job_trace_context TO {}")
                           .format(psycopg.sql.Identifier(role)))
         c.execute("INSERT INTO cp.policies VALUES (%s,%s) ON CONFLICT DO NOTHING", (POLICY_HASH, Jsonb(POLICY)))
 
