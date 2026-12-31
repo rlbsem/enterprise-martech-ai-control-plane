@@ -13,13 +13,27 @@ def historical_source(root, name):
             raw = (root / entry["path"]).read_bytes()
             assert hashlib.sha256(raw).hexdigest() == entry["sha256"], name
             return raw
-    # The recorded arrival review used this exact pre-handoff limiter at
-    # b176cf3be3d8f606f0c6729bfc7e37878318a9a3. Keep shallow checkouts verifiable.
-    if name == "src/controlplane/capacity.py":
-        archive = (root / "tests/fixtures/arrival-review/capacity.py").read_bytes()
-        assert hashlib.sha256(archive).hexdigest() == (
-            "cf863c9be399c0d5b3b5687fbd0dd5131800338fc6c35b68d80bfad702221f4f"
-        ), name
+    # The recorded arrival review used these exact pre-observability/pre-handoff
+    # runtime files at b176cf3be3d8f606f0c6729bfc7e37878318a9a3. Keep shallow
+    # checkouts verifiable without relabeling historical runs as current code.
+    arrival_archives = {
+        "src/controlplane/capacity.py": (
+            "tests/fixtures/arrival-review/capacity.py",
+            "cf863c9be399c0d5b3b5687fbd0dd5131800338fc6c35b68d80bfad702221f4f",
+        ),
+        "src/controlplane/api.py": (
+            "tests/fixtures/arrival-review/api.py",
+            "9bb26860a9b153107658742446609a90e3b0fc70d99d881e028805a774162467",
+        ),
+        "src/controlplane/mock.py": (
+            "tests/fixtures/arrival-review/mock.py",
+            "8afec61fff9028e2bc0fa230c423da81ce19c6a2531270e31f4b382d855f216c",
+        ),
+    }
+    if name in arrival_archives:
+        rel_path, expected_sha = arrival_archives[name]
+        archive = (root / rel_path).read_bytes()
+        assert hashlib.sha256(archive).hexdigest() == expected_sha, name
         return archive
     # The Ohio deployment configuration changes the live release manifest validator.
     # Historical dependency-isolation workloads must still resolve the exact

@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from . import capacity, db
+from . import capacity, db, observability
 from .policy import POLICY, POLICY_HASH, action_decision, digest, field_decision
 
 
@@ -98,34 +98,55 @@ def link(actor, command):
 
 def propose(actor, command):
     body = command.model_dump(mode="json")
-    with db.connect() as c:
-        if not db.execution_open(c):
-            return {"decision": "deny", "reason": "recovery_closed"}
-        row = db.customer(c, command.customer_id)
-        # Request IDs are global; prevent two customers from racing on a reused ID.
-        c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (str(command.request_id),))
-        previous = c.execute("SELECT * FROM cp.proposals WHERE id=%s", (command.request_id,)).fetchone()
-        if previous:
-            if previous["hash"] != digest(body) or previous["actor"] != actor:
-                db.exception(c, "proposal_idempotency_conflict", command.request_id, {"actor": actor})
-                db.audit(c, actor, "proposal_conflict", command.request_id, {})
-                return {"status": "conflict"}
-            return {"id": str(previous["id"]), "decision": previous["decision"], "reason": previous["reason"]}
-        decision, reason = action_decision(command.action, row["state"], row["revision"], command.expected_revision)
-        destination = capacity.admission(c, row["state"].get("owner")) if decision != "deny" else None
-        c.execute("""INSERT INTO cp.proposals(id,customer_id,actor,hash,body,policy_hash,revision,decision,reason,expires_at)
-                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+%s * interval '1 second')""",
-                  (command.request_id, command.customer_id, actor, digest(body), Jsonb(body), POLICY_HASH,
-                   command.expected_revision, decision, reason, POLICY["proposal_ttl_seconds"]))
-        capacity.bind(c, command.request_id, destination)
-        if decision == "allow":
-            c.execute("INSERT INTO cp.jobs(id,status) VALUES (%s,'ready')", (command.request_id,))
-        elif decision == "deny":
-            db.exception(c, "proposal_denied", command.request_id, {"reason": reason})
-        db.audit(c, actor, "proposal", command.request_id,
-                 {"body": body, "state": row["state"], "provenance": row["provenance"],
-                  "decision": decision, "reason": reason, "hash": digest(body)})
-        return {"id": str(command.request_id), "decision": decision, "reason": reason}
+    with observability.traced(
+        "cp.proposal.evaluate",
+        attributes={
+            "cp.service": "api",
+            "cp.actor_role": actor,
+            "cp.proposal_id": str(command.request_id),
+            "cp.action": command.action,
+        },
+        tracer_name="controlplane.service",
+    ) as span:
+        with db.connect() as c:
+            if not db.execution_open(c):
+                observability.set_safe_attributes(span, {"cp.decision": "deny", "cp.reason": "recovery_closed"})
+                return {"decision": "deny", "reason": "recovery_closed"}
+            row = db.customer(c, command.customer_id)
+            # Request IDs are global; prevent two customers from racing on a reused ID.
+            c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (str(command.request_id),))
+            previous = c.execute("SELECT * FROM cp.proposals WHERE id=%s", (command.request_id,)).fetchone()
+            if previous:
+                if previous["hash"] != digest(body) or previous["actor"] != actor:
+                    db.exception(c, "proposal_idempotency_conflict", command.request_id, {"actor": actor})
+                    db.audit(c, actor, "proposal_conflict", command.request_id, {})
+                    observability.set_safe_attributes(span, {"cp.status": "conflict", "cp.reason": "proposal_idempotency_conflict"})
+                    return {"status": "conflict"}
+                observability.set_safe_attributes(span, {"cp.decision": previous["decision"], "cp.reason": previous["reason"]})
+                return {"id": str(previous["id"]), "decision": previous["decision"], "reason": previous["reason"]}
+            decision, reason = action_decision(command.action, row["state"], row["revision"], command.expected_revision)
+            destination = capacity.admission(c, row["state"].get("owner")) if decision != "deny" else None
+            c.execute("""INSERT INTO cp.proposals(id,customer_id,actor,hash,body,policy_hash,revision,decision,reason,expires_at)
+                         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+%s * interval '1 second')""",
+                      (command.request_id, command.customer_id, actor, digest(body), Jsonb(body), POLICY_HASH,
+                       command.expected_revision, decision, reason, POLICY["proposal_ttl_seconds"]))
+            capacity.bind(c, command.request_id, destination)
+            if decision in ("allow", "approval"):
+                observability.store_job_trace(c, command.request_id, destination or "default")
+            if decision == "allow":
+                c.execute("INSERT INTO cp.jobs(id,status) VALUES (%s,'ready')", (command.request_id,))
+            elif decision == "deny":
+                db.exception(c, "proposal_denied", command.request_id, {"reason": reason})
+            db.audit(c, actor, "proposal", command.request_id,
+                     {"body": body, "state": row["state"], "provenance": row["provenance"],
+                      "decision": decision, "reason": reason, "hash": digest(body)})
+            observability.set_safe_attributes(span, {
+                "cp.decision": decision,
+                "cp.reason": reason,
+                "cp.destination": destination or "default",
+            })
+            observability.record_metric("proposals", 1, {"cp.decision": decision, "cp.destination": destination or "default"})
+            return {"id": str(command.request_id), "decision": decision, "reason": reason}
 
 
 def valid_proposal(proposal, row, now=None, require_approval=True):
@@ -146,36 +167,48 @@ def valid_proposal(proposal, row, now=None, require_approval=True):
 
 
 def approve(actor, proposal_id, command):
-    with db.connect() as c:
-        if not db.execution_open(c):
-            return {"approved": False, "reason": "recovery_closed"}
-        # Lock order is customer -> proposal. Workers also start with the customer.
-        p = c.execute("SELECT * FROM cp.proposals WHERE id=%s", (proposal_id,)).fetchone()
-        if not p:
-            raise LookupError("proposal_not_found")
-        row = db.customer(c, p["customer_id"])
-        p = c.execute("SELECT * FROM cp.proposals WHERE id=%s FOR UPDATE", (proposal_id,)).fetchone()
-        reason = valid_proposal(p, row, require_approval=False)
-        if p["decision"] != "approval":
-            reason = "not_approvable"
-        if command.expected_revision != p["revision"]:
-            reason = "approval_revision_mismatch"
-        if actor == p["actor"]:
-            reason = "self_approval_forbidden"
-        if reason:
-            db.audit(c, actor, "approval_denied", proposal_id, {"reason": reason})
-            db.exception(c, "approval_denied", proposal_id, {"reason": reason})
-            return {"approved": False, "reason": reason}
-        if p["approved_by"]:
-            # Duplicates cannot refresh an expired approval.
-            return {"approved": p["approved_until"] > datetime.now(UTC), "duplicate": True}
-        until = min(p["expires_at"], datetime.now(UTC) + timedelta(seconds=POLICY["approval_ttl_seconds"]))
-        c.execute("UPDATE cp.proposals SET approved_by=%s,approved_until=%s WHERE id=%s",
-                  (actor, until, proposal_id))
-        c.execute("INSERT INTO cp.jobs(id,status) VALUES (%s,'ready') ON CONFLICT DO NOTHING", (proposal_id,))
-        db.audit(c, actor, "approval", proposal_id,
-                 {"hash": p["hash"], "revision": p["revision"], "until": until.isoformat()})
-        return {"approved": True}
+    with observability.traced(
+        "cp.proposal.approve",
+        attributes={"cp.service": "api", "cp.actor_role": actor, "cp.proposal_id": str(proposal_id)},
+        tracer_name="controlplane.service",
+    ) as span:
+        with db.connect() as c:
+            if not db.execution_open(c):
+                observability.set_safe_attributes(span, {"cp.decision": "deny", "cp.reason": "recovery_closed"})
+                return {"approved": False, "reason": "recovery_closed"}
+            # Lock order is customer -> proposal. Workers also start with the customer.
+            p = c.execute("SELECT * FROM cp.proposals WHERE id=%s", (proposal_id,)).fetchone()
+            if not p:
+                raise LookupError("proposal_not_found")
+            row = db.customer(c, p["customer_id"])
+            p = c.execute("SELECT * FROM cp.proposals WHERE id=%s FOR UPDATE", (proposal_id,)).fetchone()
+            reason = valid_proposal(p, row, require_approval=False)
+            if p["decision"] != "approval":
+                reason = "not_approvable"
+            if command.expected_revision != p["revision"]:
+                reason = "approval_revision_mismatch"
+            if actor == p["actor"]:
+                reason = "self_approval_forbidden"
+            if reason:
+                db.audit(c, actor, "approval_denied", proposal_id, {"reason": reason})
+                db.exception(c, "approval_denied", proposal_id, {"reason": reason})
+                observability.set_safe_attributes(span, {"cp.decision": "deny", "cp.reason": reason})
+                return {"approved": False, "reason": reason}
+            if p["approved_by"]:
+                # Duplicates cannot refresh an expired approval.
+                approved = p["approved_until"] > datetime.now(UTC)
+                observability.set_safe_attributes(span, {"cp.decision": "allow" if approved else "deny", "cp.reason": "duplicate_approval"})
+                return {"approved": approved, "duplicate": True}
+            until = min(p["expires_at"], datetime.now(UTC) + timedelta(seconds=POLICY["approval_ttl_seconds"]))
+            c.execute("UPDATE cp.proposals SET approved_by=%s,approved_until=%s WHERE id=%s",
+                      (actor, until, proposal_id))
+            c.execute("INSERT INTO cp.jobs(id,status) VALUES (%s,'ready') ON CONFLICT DO NOTHING", (proposal_id,))
+            if not observability.load_job_trace(c, proposal_id):
+                observability.store_job_trace(c, proposal_id)
+            db.audit(c, actor, "approval", proposal_id,
+                     {"hash": p["hash"], "revision": p["revision"], "until": until.isoformat()})
+            observability.set_safe_attributes(span, {"cp.decision": "allow", "cp.reason": "approved"})
+            return {"approved": True}
 
 
 def resolve(actor, exception_id, command):
